@@ -41,6 +41,8 @@ import HistoryIcon from '@mui/icons-material/History';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import HelpIcon from '@mui/icons-material/Help';
 import DownloadIcon from '@mui/icons-material/Download';
+import DescriptionIcon from '@mui/icons-material/Description';
+import PrintIcon from '@mui/icons-material/Print';
 import CodeIcon from '@mui/icons-material/Code';
 import WarningIcon from '@mui/icons-material/Warning';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -236,6 +238,160 @@ export default function App() {
     if (risk === "High Risk") return "warning";
     if (risk === "Medium Risk") return "info";
     return "success";
+  };
+
+  const exportTextReport = () => {
+    if (!currentSweep || !currentSweep.results) return;
+    const dateStr = new Date().toLocaleString();
+    const rows = currentSweep.results.map(r => {
+      const planName = getCleanPlanName(r.plan_structure);
+      const perf = r.is_perf_regression ? "Regressed" : "Safe";
+      const plan = r.is_plan_transition ? "Changed" : "Stable";
+      return `${String(r.selectivity_pct).padStart(4)}% | ${r.median_ms.toFixed(3).padStart(9)} ms | ${r.slowdown.toFixed(2).padStart(6)}x | ${planName.padEnd(12)} | ${perf.padEnd(9)} | ${plan}`;
+    }).join('\n');
+
+    const reportContent = `================================================================================
+                    HARBINGER QUERY FRAGILITY AUDIT REPORT
+================================================================================
+Generated: ${dateStr}
+Target Table: ${currentSweep.target_table || "harbinger_lab.orders"}
+Benchmark Query:
+${currentSweep.benchmark_query || "SELECT * FROM harbinger_lab.orders WHERE status = 'pending';"}
+
+1. EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+- Baseline Median Runtime            : ${currentSweep.baseline_median_ms ? currentSweep.baseline_median_ms.toFixed(3) : 0} ms
+- Performance Fragility (FT_runtime) : ${currentSweep.ft_runtime !== null ? currentSweep.ft_runtime + "%" : "None"}
+- Plan Transition Threshold (PTT)   : ${currentSweep.ptt !== null ? currentSweep.ptt + "%" : "None"}
+- Risk Classification                : ${currentSweep.risk_classification}
+
+2. DETAILED CHECKPOINT MEASUREMENTS
+--------------------------------------------------------------------------------
+ Sel | Median Time  | Slowdown | Plan Type    | Fragility | PTT Status
+--------------------------------------------------------------------------------
+${rows}
+--------------------------------------------------------------------------------
+
+3. ENGINE INTERPRETATION & FINDINGS
+--------------------------------------------------------------------------------
+${currentSweep.ft_runtime !== null && currentSweep.ptt === null
+  ? `Performance degraded at ${currentSweep.ft_runtime}% selectivity without any query plan transition. The optimizer continued executing ${getCleanPlanName(currentSweep.results[0]?.plan_structure)} despite the slowdown.`
+  : currentSweep.ft_runtime !== null && currentSweep.ptt !== null && currentSweep.ft_runtime <= currentSweep.ptt
+  ? `Performance degradation occurred at ${currentSweep.ft_runtime}% selectivity, while plan transition occurred at ${currentSweep.ptt}%. Proves that plan-monitoring alone misses critical early regressions.`
+  : "Query execution remained stable across the evaluated selectivity range."
+}
+================================================================================
+`;
+
+    const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Harbinger_Audit_Report_${Date.now()}.txt`;
+    link.click();
+  };
+
+  const exportHtmlReport = () => {
+    if (!currentSweep || !currentSweep.results) return;
+    const dateStr = new Date().toLocaleString();
+    const tableRows = currentSweep.results.map(r => `
+      <tr style="border-bottom: 1px solid #ddd;">
+        <td style="padding: 10px; font-weight: bold;">${r.selectivity_pct}%</td>
+        <td style="padding: 10px;">${r.median_ms.toFixed(3)} ms</td>
+        <td style="padding: 10px;">${r.slowdown.toFixed(2)}x</td>
+        <td style="padding: 10px; font-family: monospace; font-weight: bold; color: ${r.is_plan_transition ? '#8e44ad' : '#2980b9'};">${getCleanPlanName(r.plan_structure)}</td>
+        <td style="padding: 10px;"><span style="background: ${r.is_perf_regression ? '#e74c3c' : '#2ecc71'}; color: white; padding: 3px 8px; border-radius: 4px; font-size: 12px;">${r.is_perf_regression ? 'Regressed' : 'Safe'}</span></td>
+        <td style="padding: 10px;"><span style="background: ${r.is_plan_transition ? '#9b59b6' : '#95a5a6'}; color: white; padding: 3px 8px; border-radius: 4px; font-size: 12px;">${r.is_plan_transition ? 'Changed' : 'Stable'}</span></td>
+      </tr>
+    `).join('');
+
+    const htmlContent = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Harbinger Audit Report</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 40px; color: #1e293b; background: #f8fafc; }
+    .container { max-width: 850px; margin: auto; background: white; padding: 36px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+    h1 { color: #0f172a; margin-bottom: 4px; font-size: 28px; }
+    .meta { color: #64748b; font-size: 13px; margin-bottom: 24px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
+    .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 28px; }
+    .card { padding: 14px; border-radius: 8px; background: #f8fafc; border-left: 4px solid #3b82f6; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+    .card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; font-weight: 600; }
+    .card-val { font-size: 22px; font-weight: bold; margin-top: 6px; color: #0f172a; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }
+    th { background: #f1f5f9; padding: 10px 12px; text-align: left; border-bottom: 2px solid #cbd5e1; font-weight: 600; color: #334155; }
+    .print-btn { background: #2563eb; color: white; border: none; padding: 10px 18px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(37,99,235,0.2); }
+    .print-btn:hover { background: #1d4ed8; }
+    @media print { .print-btn { display: none; } body { margin: 0; background: white; } .container { box-shadow: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
+    <h1>HARBINGER</h1>
+    <div class="meta">Automated Query Fragility Audit Report &bull; Generated: ${dateStr}</div>
+    
+    <div class="cards">
+      <div class="card" style="border-left-color: ${currentSweep.ft_runtime ? '#ef4444' : '#94a3b8'};">
+        <div class="card-title">Performance Fragility</div>
+        <div class="card-val">${currentSweep.ft_runtime !== null ? currentSweep.ft_runtime + '%' : 'None'}</div>
+      </div>
+      <div class="card" style="border-left-color: ${currentSweep.ptt ? '#8b5cf6' : '#94a3b8'};">
+        <div class="card-title">Plan Transition (PTT)</div>
+        <div class="card-val">${currentSweep.ptt !== null ? currentSweep.ptt + '%' : 'None'}</div>
+      </div>
+      <div class="card" style="border-left-color: #10b981;">
+        <div class="card-title">Baseline Median</div>
+        <div class="card-val">${currentSweep.baseline_median_ms ? currentSweep.baseline_median_ms.toFixed(3) : 0} ms</div>
+      </div>
+      <div class="card" style="border-left-color: ${currentSweep.risk_classification && currentSweep.risk_classification.includes('Critical') ? '#ef4444' : '#f59e0b'};">
+        <div class="card-title">Risk Level</div>
+        <div class="card-val" style="font-size: 18px; margin-top: 8px;">${currentSweep.risk_classification}</div>
+      </div>
+    </div>
+
+    <h3 style="margin-bottom: 8px; color: #334155;">Benchmark Query</h3>
+    <pre style="background: #f1f5f9; padding: 14px; border-radius: 8px; font-size: 13px; color: #0f172a; overflow-x: auto; border: 1px solid #e2e8f0;">${currentSweep.benchmark_query || "SELECT * FROM harbinger_lab.orders WHERE status = 'pending';"}</pre>
+
+    <h3 style="margin-top: 24px; margin-bottom: 8px; color: #334155;">Checkpoint Measurements</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Selectivity</th>
+          <th>Median Runtime</th>
+          <th>Slowdown</th>
+          <th>Query Plan</th>
+          <th>Performance</th>
+          <th>Plan Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${tableRows}
+      </tbody>
+    </table>
+
+    <div style="margin-top: 28px; padding: 16px; background: #eff6ff; border-radius: 8px; border-left: 4px solid #2563eb; color: #1e3a8a;">
+      <strong>Key Research Finding:</strong><br>
+      ${currentSweep.ft_runtime !== null && currentSweep.ptt === null
+        ? 'Performance degraded at <strong>' + currentSweep.ft_runtime + '%</strong> selectivity without any execution plan transition. The query planner maintained an Index Scan despite a significant latency slowdown.'
+        : currentSweep.ft_runtime !== null && currentSweep.ptt !== null
+        ? 'Performance degradation occurred at <strong>' + currentSweep.ft_runtime + '%</strong> selectivity, while the execution plan transition occurred at <strong>' + currentSweep.ptt + '%</strong>.'
+        : 'All evaluated checkpoints demonstrated stable execution performance.'
+      }
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const w = window.open(url, '_blank');
+    if (!w) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Harbinger_Report_${Date.now()}.html`;
+      link.click();
+    }
   };
 
   const formatChartData = () => {
@@ -645,9 +801,15 @@ export default function App() {
                   </TableContainer>
 
                   {/* Actions/Download buttons */}
-                  <Box sx={{ display: 'flex', gap: 2 }}>
+                  <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 2 }}>
+                    <Button variant="contained" color="primary" startIcon={<DescriptionIcon />} onClick={exportTextReport}>
+                      Download Audit Report (.txt)
+                    </Button>
+                    <Button variant="outlined" color="secondary" startIcon={<PrintIcon />} onClick={exportHtmlReport}>
+                      Print / Save as PDF
+                    </Button>
                     <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportData('json')}>
-                      Export JSON Result
+                      Export JSON
                     </Button>
                   </Box>
                 </Box>
