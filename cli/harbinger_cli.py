@@ -64,12 +64,7 @@ def save_csv(summary: dict, output_path: str):
 def save_json(summary: dict, output_path: str):
     """Write the full summary to a JSON file."""
     os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else '.', exist_ok=True)
-    # Strip plan structure from JSON to keep it readable
-    clean = {k: v for k, v in summary.items() if k != 'results'}
-    clean['results'] = []
-    for row in summary['results']:
-        clean_row = {k: v for k, v in row.items() if k != 'plan_structure'}
-        clean['results'].append(clean_row)
+    clean = dict(summary)
     clean['generated_at'] = datetime.now().isoformat()
     with open(output_path, 'w') as f:
         json.dump(clean, f, indent=2)
@@ -111,27 +106,13 @@ def cmd_run(args):
     print(f"  Target table         : {TARGET_TABLE}")
     print()
 
-    # Dynamically patch config for this run
-    import config.db_config as cfg
-    original_levels    = cfg.SELECTIVITY_LEVELS
-    original_runs      = cfg.RUNS_PER_STATE
-    original_threshold = cfg.REGRESSION_THRESHOLD
-
-    cfg.SELECTIVITY_LEVELS   = levels
-    cfg.RUNS_PER_STATE       = runs
-    cfg.REGRESSION_THRESHOLD = threshold
-
     from scripts.harbinger_engine import run_full_sweep
-    summary = run_full_sweep(regression_threshold=threshold, verbose=True)
-
-    # Restore config
-    cfg.SELECTIVITY_LEVELS   = original_levels
-    cfg.RUNS_PER_STATE       = original_runs
-    cfg.REGRESSION_THRESHOLD = original_threshold
+    summary = run_full_sweep(regression_threshold=threshold, selectivity_levels=levels,
+                             runs_per_state=runs, verbose=True)
 
     # Save outputs if requested
     if args.save or args.out_csv or args.out_json:
-        ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
         csv_path  = args.out_csv  or f"results/sweep_{ts}.csv"
         json_path = args.out_json or f"results/sweep_{ts}.json"
         save_csv(summary, csv_path)

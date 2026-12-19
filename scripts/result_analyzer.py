@@ -30,7 +30,9 @@ def analyze_state(times: list, plan_structure: str, baseline_median: float, base
     median = statistics.median(times)
     mean = statistics.mean(times)
     
-    slowdown = round(median / baseline_median, 3) if baseline_median else 1.0
+    if baseline_median is not None and baseline_median <= 0:
+        raise ValueError("Baseline runtime must be positive")
+    slowdown = median / baseline_median if baseline_median is not None else 1.0
     is_perf_regression = slowdown >= regression_threshold
     
     # Simple direct string comparison on normalized plan structure
@@ -41,7 +43,7 @@ def analyze_state(times: list, plan_structure: str, baseline_median: float, base
     return {
         "all_times": [round(t, 3) for t in times],
         "sorted_times": [round(t, 3) for t in sorted_times],
-        "median": round(median, 3),
+        "median": median,
         "mean": round(mean, 3),
         "min_time": round(min(times), 3),
         "max_time": round(max(times), 3),

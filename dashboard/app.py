@@ -103,23 +103,14 @@ if "df" not in st.session_state:
 
 # ─── Run Sweep ───────────────────────────────────────────────
 if run_sweep:
-    if not sel_levels:
-        st.error("Please select at least one selectivity level.")
+    if len(sel_levels) < 2:
+        st.error("Please select at least two selectivity levels.")
         st.stop()
 
     with st.spinner("Running dual-threshold sweep — this takes ~3 minutes..."):
-        import config.db_config as cfg
-        orig_levels    = cfg.SELECTIVITY_LEVELS
-        orig_runs      = cfg.RUNS_PER_STATE
-        orig_threshold = cfg.REGRESSION_THRESHOLD
-
-        cfg.SELECTIVITY_LEVELS   = sorted(sel_levels)
-        cfg.RUNS_PER_STATE       = runs
-        cfg.REGRESSION_THRESHOLD = threshold
-
         try:
             from scripts.harbinger_engine import run_full_sweep
-            summary = run_full_sweep(regression_threshold=threshold, verbose=False)
+            summary = run_full_sweep(regression_threshold=threshold, selectivity_levels=sel_levels, runs_per_state=runs, verbose=False)
             st.session_state.summary = summary
 
             # Build DataFrame
@@ -138,7 +129,7 @@ if run_sweep:
             if save_results:
                 import json, csv
                 os.makedirs("results", exist_ok=True)
-                ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+                ts = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
                 csv_path  = f"results/sweep_{ts}.csv"
                 json_path = f"results/sweep_{ts}.json"
                 st.session_state.csv_path  = csv_path
@@ -152,11 +143,7 @@ if run_sweep:
                         w.writerow([r["selectivity_pct"], r["median_ms"], r["slowdown"],
                                     r["is_perf_regression"], r["is_plan_transition"]])
 
-                clean_summary = {k: v for k, v in summary.items() if k != "results"}
-                clean_summary["results"] = [
-                    {k: v for k, v in r.items() if k != "plan_structure"}
-                    for r in summary["results"]
-                ]
+                clean_summary = dict(summary)
                 clean_summary["generated_at"] = datetime.now().isoformat()
                 with open(json_path, 'w') as f:
                     json.dump(clean_summary, f, indent=2)
@@ -164,10 +151,6 @@ if run_sweep:
         except Exception as e:
             st.error(f"Sweep failed: {e}")
             st.stop()
-        finally:
-            cfg.SELECTIVITY_LEVELS   = orig_levels
-            cfg.RUNS_PER_STATE       = orig_runs
-            cfg.REGRESSION_THRESHOLD = orig_threshold
 
     st.success("Sweep complete!")
 
@@ -298,7 +281,7 @@ fig.add_trace(go.Scatter(
     customdata=s_vals
 ))
 
-# 2× threshold horizontal line
+threshold = summary["threshold"]
 threshold_line = base * threshold
 fig.add_hline(
     y=threshold_line,

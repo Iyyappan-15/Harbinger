@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from config.db_config import (
     SELECTIVITY_LEVELS, RUNS_PER_STATE, REGRESSION_THRESHOLD,
-    TARGET_TABLE, PREDICATE_VAL, TOTAL_ROWS
+    TARGET_TABLE, PREDICATE_VAL, BENCHMARK_QUERY
 )
 from scripts.data_state_manager import verify_state
 from scripts.harbinger_engine import run_full_sweep
@@ -66,6 +66,7 @@ def get_status():
             "total_rows": total,
             "pending_rows": pending,
             "selectivity_pct": selectivity_pct,
+            "benchmark_query": BENCHMARK_QUERY.strip(),
             "distribution": counts
         }
     except Exception as e:
@@ -84,15 +85,6 @@ def post_run_sweep(req: SweepRequest):
     levels = sorted(req.levels) if req.levels is not None else sorted(SELECTIVITY_LEVELS)
     runs = req.runs if req.runs is not None else RUNS_PER_STATE
 
-    import config.db_config as cfg
-    original_levels = cfg.SELECTIVITY_LEVELS
-    original_runs = cfg.RUNS_PER_STATE
-    original_threshold = cfg.REGRESSION_THRESHOLD
-
-    cfg.SELECTIVITY_LEVELS = levels
-    cfg.RUNS_PER_STATE = runs
-    cfg.REGRESSION_THRESHOLD = threshold
-
     try:
         logger.info(f"Starting sweep (threshold={threshold}, levels={levels}, runs={runs})")
         summary = run_full_sweep(regression_threshold=threshold, verbose=False, selectivity_levels=levels, runs_per_state=runs)
@@ -100,7 +92,7 @@ def post_run_sweep(req: SweepRequest):
         # Save results locally if requested
         if req.save:
             os.makedirs("results", exist_ok=True)
-            ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+            ts = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
             json_path = f"results/sweep_{ts}.json"
             
             # Save clean JSON results
@@ -117,14 +109,11 @@ def post_run_sweep(req: SweepRequest):
             summary["saved_file"] = json_path
             
         return summary
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
         logger.error(f"Sweep execution failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
-    finally:
-        # Restore configuration values
-        cfg.SELECTIVITY_LEVELS = original_levels
-        cfg.RUNS_PER_STATE = original_runs
-        cfg.REGRESSION_THRESHOLD = original_threshold
 
 @app.get("/api/history")
 def get_history():
@@ -170,6 +159,9 @@ def get_history_detail(filename: str):
     try:
         with open(fpath, 'r') as f:
             data = json.load(f)
+            if data.get("results") and "all_plans" not in data["results"][0]:
+                from scripts.remediation_advisor import generate_remediations
+                data["remediations"] = generate_remediations(data)
             return data
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

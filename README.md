@@ -1,6 +1,6 @@
 # Harbinger
 
-> **Predicting PostgreSQL Query Performance and Plan Fragility Under Future Data Drift**
+> **Testing PostgreSQL Query Performance and Plan Fragility Under Future Data Drift**
 
 [![Python](https://img.shields.io/badge/Python-3.14-blue)](https://python.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-blue)](https://postgresql.org)
@@ -15,10 +15,10 @@ Harbinger is an automated database query fragility detection framework. It simul
 
 | Threshold | Symbol | Meaning |
 |---|---|---|
-| Performance Fragility Threshold | **FT_runtime** | The selectivity % where runtime exceeds 2× baseline |
+| Performance Fragility Threshold | **FT_runtime** | The selectivity % where runtime reaches or exceeds 2× baseline |
 | Plan Transition Threshold | **PTT** | The selectivity % where PostgreSQL changes execution plan |
 
-> **Key finding from E-001:** Performance degradation occurred at **15%** selectivity (`FT_runtime`), while the execution plan did not change until **50%** (`PTT`). This proves that plan-type monitoring alone misses the most critical regressions.
+> **Key finding from E-001:** Performance degradation occurred at **15%** selectivity (`FT_runtime`), while the execution plan did not change until **50%** (`PTT`). This run illustrates how a latency threshold can precede a plan change.
 
 ---
 
@@ -32,7 +32,7 @@ PostgreSQL chooses between Index Scans and Sequential Scans based on table stati
 50% selectivity → Plan: CHANGED   → Runtime: 13.5 ms  ← 15x SLOWER
 ```
 
-No existing tool detects `FT_runtime < PTT` automatically.
+Harbinger reports first sampled crossings. More matching rows can increase latency even when efficiency is unchanged.
 
 ---
 
@@ -64,7 +64,11 @@ SQL Query + PostgreSQL Table
 
 ---
 
-## Validated Results — E-001 Automated Sweep
+## Historical results — E-001 automated sweep (B)
+
+The [manual E-001 run (A)](docs/evidence-summary-tables.md) used a different baseline (2.527 ms), crossed at 20% and showed no transition through 50%. Both historical records have incomplete environment metadata.
+
+Current sweeps use a session-local temporary copy with indexes, discard one warm-up per level and compare representative structural JSON plans. Use trusted lab SELECT templates and synthetic data only. Temporary tables can affect caching and parallel plans. Compare new runs separately from these historical measurements.
 
 > **Baseline (5% selectivity):** 0.892 ms (5-run median)
 
